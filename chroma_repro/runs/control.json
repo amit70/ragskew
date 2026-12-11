@@ -1,0 +1,12 @@
+{
+  "kb_rev_b_recorded_revision": "52be21032033ed39928830c39998fe88ac5f92a6",
+  "rev_b_expected": "52be21032033ed39928830c39998fe88ac5f92a6",
+  "stored_vs_correct_cosine_mean": 1.0,
+  "stored_vs_rev_a_cosine_mean": 0.5144,
+  "recall@3_vs_oracle": 1.0,
+  "top1_correct_kb_rev_b": 0.875,
+  "top1_correct_oracle": 0.875,
+  "examples": [],
+  "mode": "control (cache cleared)",
+  "verdict": "OK: kb_rev_b holds revision B's vectors"
+}

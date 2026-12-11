@@ -1,0 +1,25 @@
+{
+  "kb_rev_b_recorded_revision": "52be21032033ed39928830c39998fe88ac5f92a6",
+  "rev_b_expected": "52be21032033ed39928830c39998fe88ac5f92a6",
+  "stored_vs_correct_cosine_mean": 0.5144,
+  "stored_vs_rev_a_cosine_mean": 1.0,
+  "recall@3_vs_oracle": 0.681,
+  "top1_correct_kb_rev_b": 0.875,
+  "top1_correct_oracle": 0.875,
+  "examples": [
+    {
+      "query": "Do you deliver overseas?",
+      "target": "ship-international",
+      "kb_rev_b_top1": "ship-international",
+      "oracle_top1": "ship-times"
+    },
+    {
+      "query": "Close my account permanently",
+      "target": "acct-delete",
+      "kb_rev_b_top1": "data-export",
+      "oracle_top1": "acct-delete"
+    }
+  ],
+  "mode": "bug (shared cache)",
+  "verdict": "STALE: kb_rev_b holds revision A's vectors"
+}

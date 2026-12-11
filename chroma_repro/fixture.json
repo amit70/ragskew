@@ -1,0 +1,7 @@
+{
+  "repo": "amitrajula/ragskew-demo-embedder",
+  "rev_a": "03b7602df29732ab39ec5ed378b6837008ecc268",
+  "rev_a_source": "sentence-transformers/all-MiniLM-L6-v2",
+  "rev_b": "52be21032033ed39928830c39998fe88ac5f92a6",
+  "rev_b_source": "sentence-transformers/paraphrase-MiniLM-L6-v2"
+}
