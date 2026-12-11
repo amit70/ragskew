@@ -47,6 +47,21 @@ and metadata, so an edit triggers re-embedding.
 what the fix does. Results of each run are saved under
 [`chroma_repro/runs/`](chroma_repro/runs/).
 
+Result (chromadb 1.5.9, Python 3.12, Linux CPU, fixture revisions `03b7602`
+and `52be210`):
+
+| | Shared cache (current) | Cache cleared (fix) |
+| --- | --- | --- |
+| Revision recorded in `kb_rev_b` | `52be210` | `52be210` |
+| Stored vectors vs. revision A's (mean cosine) | 1.0 | 0.514 |
+| Stored vectors vs. correct revision B's (mean cosine) | 0.514 | 1.0 |
+| Recall@3 vs. correctly built index | 0.68 | 1.0 |
+| Top-1 accuracy (24 queries) | 21/24 | 21/24 |
+
+The collection records revision B but holds revision A's vectors, and a third
+of the top-3 results differ from a correctly built index. On this small corpus
+top-1 accuracy was unchanged.
+
 ```bash
 cd chroma_repro
 python -m venv .venv && source .venv/bin/activate
