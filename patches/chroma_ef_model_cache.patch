@@ -1,0 +1,145 @@
+diff --git a/chromadb/test/ef/test_sentence_transformer_model_cache.py b/chromadb/test/ef/test_sentence_transformer_model_cache.py
+new file mode 100644
+index 0000000..06d2397
+--- /dev/null
++++ b/chromadb/test/ef/test_sentence_transformer_model_cache.py
+@@ -0,0 +1,51 @@
++from typing import Any, List, Tuple
++from unittest.mock import patch
++
++import pytest
++
++pytest.importorskip(
++    "sentence_transformers", reason="sentence_transformers not installed"
++)
++
++from chromadb.utils.embedding_functions.huggingface_sparse_embedding_function import (  # noqa: E402
++    HuggingFaceSparseEmbeddingFunction,
++)
++from chromadb.utils.embedding_functions.sentence_transformer_embedding_function import (  # noqa: E402
++    SentenceTransformerEmbeddingFunction,
++)
++
++
++class _FakeModel:
++    loads: List[Tuple[str, str, Any]] = []
++
++    def __init__(self, model_name_or_path: str, device: str, **kwargs: Any) -> None:
++        self.revision = kwargs.get("revision")
++        _FakeModel.loads.append((model_name_or_path, device, self.revision))
++
++
++@pytest.mark.parametrize(
++    "ef_class, loader",
++    [
++        (SentenceTransformerEmbeddingFunction, "SentenceTransformer"),
++        (HuggingFaceSparseEmbeddingFunction, "SparseEncoder"),
++    ],
++)
++def test_model_cache_keys_on_kwargs_and_device(ef_class: Any, loader: str) -> None:
++    # Two revisions of one model ID hold different weights; reusing the first
++    # one's model would embed with weights other than those in the config.
++    ef_class.models.clear()
++    _FakeModel.loads.clear()
++    with patch(f"sentence_transformers.{loader}", _FakeModel):
++        a = ef_class(model_name="org/embedder", device="cpu", revision="rev-a")
++        b = ef_class(model_name="org/embedder", device="cpu", revision="rev-b")
++        a_again = ef_class(model_name="org/embedder", device="cpu", revision="rev-a")
++        other_device = ef_class(
++            model_name="org/embedder", device="mps", revision="rev-a"
++        )
++
++    assert a._model.revision == "rev-a"
++    assert b._model.revision == "rev-b"
++    assert a_again._model is a._model
++    assert other_device._model is not a._model
++    assert len(_FakeModel.loads) == 3
++    ef_class.models.clear()
+diff --git a/chromadb/utils/embedding_functions/huggingface_sparse_embedding_function.py b/chromadb/utils/embedding_functions/huggingface_sparse_embedding_function.py
+index 543a14b..0cf4ac4 100644
+--- a/chromadb/utils/embedding_functions/huggingface_sparse_embedding_function.py
++++ b/chromadb/utils/embedding_functions/huggingface_sparse_embedding_function.py
+@@ -3,7 +3,8 @@ from chromadb.api.types import (
+     SparseVectors,
+     Documents,
+ )
+-from typing import Dict, Any, TypedDict, Optional
++from typing import Dict, Any, TypedDict, Optional, Tuple
++import json
+ import numpy as np
+ from typing import cast, Literal
+ from chromadb.utils.embedding_functions.config_validation import (
+@@ -21,7 +22,7 @@ class HuggingFaceSparseEmbeddingFunctionQueryConfig(TypedDict):
+ 
+ class HuggingFaceSparseEmbeddingFunction(SparseEmbeddingFunction[Documents]):
+     # Since we do dynamic imports we have to type this as Any
+-    models: Dict[str, Any] = {}
++    models: Dict[Tuple[str, str, str], Any] = {}
+ 
+     def __init__(
+         self,
+@@ -56,11 +57,18 @@ class HuggingFaceSparseEmbeddingFunction(SparseEmbeddingFunction[Documents]):
+                 raise ValueError(f"Keyword argument {key} is not a primitive type")
+         self.kwargs = kwargs
+ 
+-        if model_name not in self.models:
+-            self.models[model_name] = SparseEncoder(
++        # kwargs such as revision change the loaded weights, so they are part
++        # of the cache key along with the device.
++        cache_key = (
++            model_name,
++            device,
++            json.dumps(kwargs, sort_keys=True, default=str),
++        )
++        if cache_key not in self.models:
++            self.models[cache_key] = SparseEncoder(
+                 model_name_or_path=model_name, device=device, **kwargs
+             )
+-        self._model = self.models[model_name]
++        self._model = self.models[cache_key]
+ 
+     def __call__(self, input: Documents) -> SparseVectors:
+         """Generate embeddings for the given documents.
+diff --git a/chromadb/utils/embedding_functions/sentence_transformer_embedding_function.py b/chromadb/utils/embedding_functions/sentence_transformer_embedding_function.py
+index 0442231..d10d0a9 100644
+--- a/chromadb/utils/embedding_functions/sentence_transformer_embedding_function.py
++++ b/chromadb/utils/embedding_functions/sentence_transformer_embedding_function.py
+@@ -1,5 +1,6 @@
+ from chromadb.api.types import EmbeddingFunction, Space, Embeddings, Documents
+-from typing import List, Dict, Any
++from typing import List, Dict, Any, Tuple
++import json
+ import numpy as np
+ from chromadb.utils.embedding_functions.config_validation import (
+     validate_embedding_function_kwargs_are_safe,
+@@ -9,7 +10,7 @@ from chromadb.utils.embedding_functions.schemas import validate_config_schema
+ 
+ class SentenceTransformerEmbeddingFunction(EmbeddingFunction[Documents]):
+     # Since we do dynamic imports we have to type this as Any
+-    models: Dict[str, Any] = {}
++    models: Dict[Tuple[str, str, str], Any] = {}
+ 
+     # If you have a beefier machine, try "gtr-t5-large".
+     # for a full list of options: https://huggingface.co/sentence-transformers, https://www.sbert.net/docs/pretrained_models.html
+@@ -44,11 +45,18 @@ class SentenceTransformerEmbeddingFunction(EmbeddingFunction[Documents]):
+                 raise ValueError(f"Keyword argument {key} is not a primitive type")
+         self.kwargs = kwargs
+ 
+-        if model_name not in self.models:
+-            self.models[model_name] = SentenceTransformer(
++        # kwargs such as revision change the loaded weights, so they are part
++        # of the cache key along with the device.
++        cache_key = (
++            model_name,
++            device,
++            json.dumps(kwargs, sort_keys=True, default=str),
++        )
++        if cache_key not in self.models:
++            self.models[cache_key] = SentenceTransformer(
+                 model_name_or_path=model_name, device=device, **kwargs
+             )
+-        self._model = self.models[model_name]
++        self._model = self.models[cache_key]
+ 
+     def __call__(self, input: Documents) -> Embeddings:
+         """Generate embeddings for the given documents.

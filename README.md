@@ -1,0 +1,70 @@
+# ragskew: stale embeddings across embedding-model versions
+
+Code and data accompanying the paper **"Ranking Staleness: How Vector-Index Lag
+Degrades Retrieval Relevance in RAG Systems"** (Amit Rajula, ICoCSETI 2026).
+
+A RAG index is a copy of the documents, built with one embedding model. The
+paper measures what happens when the index lags the documents: a stale
+embedding changes *which* documents are retrieved, not just what they say, and
+only a fix at the index (re-embedding) repairs it.
+
+This repository looks for the same failure in widely used RAG libraries, where
+it does not come from lag but from a cache that cannot tell two versions of an
+embedding model apart. Vectors computed by revision A of a model are stored, or
+returned from a cache, as if revision B had computed them. Queries embedded by
+revision B are then ranked against revision A's documents. It is the
+input-side counterpart of the KV-cache gap in
+[kvskew](https://github.com/amit70/kvskew).
+
+## Findings
+
+| Library | Gap | Status |
+| --- | --- | --- |
+| Chroma (`chromadb` 1.5.9 and `main`) | `SentenceTransformerEmbeddingFunction` and `HuggingFaceSparseEmbeddingFunction` cache loaded models in a class-level dict keyed by model name only; `revision`, other loader kwargs and `device` are ignored. A second function with a different `revision` reuses the first one's model, while the collection configuration records the new revision. | Reproduced; fix in [`patches/`](patches/chroma_ef_model_cache.patch) |
+| LlamaIndex (`llama-index-core` 0.14.26, `llama-index-embeddings-huggingface` 0.9.0) | `HuggingFaceEmbedding` passes `revision` to the model through `**model_kwargs` but does not store it, so the `IngestionCache` key is the same for every revision and a revision-B pipeline gets revision A's cached embeddings. | Confirmed with a stub model ([`audit/`](audit/library_stub_check.py)); real-model reproduction to do |
+| LangChain (`langchain_core.indexing`, `CacheBackedEmbeddings`) | Neither the indexing record key nor the default embedding-cache namespace includes the embedding model. | Documented behaviour (`force_update`, `namespace`); not pursued |
+
+The failure the paper measured directly, an edited document that is not
+re-embedded, is handled correctly by LlamaIndex and LangChain: both hash text
+and metadata, so an edit triggers re-embedding.
+
+## Chroma reproduction
+
+[`chroma_repro/`](chroma_repro/) runs on a laptop CPU.
+
+1. `make_fixture.py` creates a Hugging Face model repo with two revisions of
+   one model ID: revision A holds `all-MiniLM-L6-v2`, revision B holds
+   `paraphrase-MiniLM-L6-v2`. Both are 6-layer, 384-dimension encoders, so B is
+   a drop-in replacement for A, as in a real model upgrade.
+2. `repro_chroma.py` runs three processes, as a deployment would:
+   - **migrate**: builds `kb_rev_a` with revision A, then re-embeds the same
+     24 help-center articles into `kb_rev_b` with revision B, in one process;
+   - **oracle**: builds `kb_oracle` with revision B only, in a fresh process;
+   - **serve**: queries `kb_rev_b` and `kb_oracle` with revision B, in a fresh
+     process, and compares stored vectors and the top-3 results.
+
+`--control` clears Chroma's model cache between the two functions, which is
+what the fix does. Results of each run are saved under
+[`chroma_repro/runs/`](chroma_repro/runs/).
+
+```bash
+cd chroma_repro
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+hf auth login                      # write token, for the fixture repo
+python make_fixture.py --repo <hf-user>/ragskew-demo-embedder
+mkdir -p runs
+python repro_chroma.py --fixture fixture.json | tee runs/bug.json
+python repro_chroma.py --fixture fixture.json --control | tee runs/control.json
+```
+
+## Layout
+
+- `chroma_repro/`: fixture, corpus, reproduction script, run outputs
+- `patches/`: the proposed Chroma fix, with a unit test
+- `drafts/`: upstream issue and pull-request text
+- `audit/`: stub-model checks of the Chroma and LlamaIndex caches (no download)
+
+## License
+
+MIT. See [LICENSE](LICENSE).
