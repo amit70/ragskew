@@ -30,7 +30,7 @@ Related: #23778 (model-scoped `embeddings_cache`) mentions needing an integratio
 
 `test_revision_is_stored_and_changes_ingestion_cache_key` (loader mocked, no download): the revision reaches `SentenceTransformer`, is stored in `to_dict()`, is `None` when not given, and two revisions produce different `get_transformation_hash` values. It fails on `main` (`KeyError: 'revision'`) and passes with the change. The package's other tests give the same results with and without the change (`test_embedding_retry` needs the Hub and fails offline either way).
 
-End-to-end reproduction with a real model at two revisions, before and after: https://github.com/amit70/ragskew/tree/main/llamaindex_repro
+End-to-end reproduction with a real model (weights-only revision update, persisted `IngestionCache`): the reused cache returns the previous revision's embeddings (cosine 1.0 to them, recall@3 0.68 against a correctly built index); an empty cache gives recall@3 1.0. https://github.com/amit70/ragskew/tree/main/llamaindex_repro
 
 ## Suggested Checklist:
 

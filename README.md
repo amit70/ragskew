@@ -88,7 +88,21 @@ pipeline's cache between runs:
 - **serve**: queries both with revision B and compares vectors and top-3.
 
 `--control` gives deploy_b an empty cache, which is what a revision-aware cache
-key gives.
+key gives. `--new-rev` picks the upgraded revision from the fixture.
+
+The first fixture pair does not show the bug: revision B (`paraphrase-MiniLM-L6-v2`)
+has `max_seq_length` 128 against revision A's 256, and `HuggingFaceEmbedding`
+stores `max_length`, so the cache key differs by accident. Revision C
+([`make_weights_only_revision.py`](chroma_repro/make_weights_only_revision.py))
+is revision A's files with revision B's weights, like most real model updates.
+
+| New revision | Max length (A, new) | Persisted cache reused | Empty cache (control) |
+| --- | --- | --- | --- |
+| B `52be210` (config changed) | 256, 128 | OK: recall@3 1.0 | not run |
+| C `5372add` (weights only) | 256, 256 | **STALE**: vectors = revision A's (cosine 1.0), recall@3 0.68 | OK: recall@3 1.0 |
+
+Top-1 accuracy was 21/24 in every run; on this small corpus the stale vectors
+changed which documents fill the top 3, not the top-1 answer.
 
 ```bash
 cd llamaindex_repro
@@ -96,8 +110,9 @@ uv venv --python 3.12 .venv && source .venv/bin/activate
 uv pip install torch --index-url https://download.pytorch.org/whl/cpu
 uv pip install -r requirements.txt
 mkdir -p runs
-python repro_llamaindex.py --fixture ../chroma_repro/fixture.json | tee runs/bug.json
-python repro_llamaindex.py --fixture ../chroma_repro/fixture.json --control | tee runs/control.json
+python ../chroma_repro/make_weights_only_revision.py --fixture ../chroma_repro/fixture.json  # adds rev_c
+python repro_llamaindex.py --fixture ../chroma_repro/fixture.json --new-rev rev_c | tee runs/bug_rev_c.json
+python repro_llamaindex.py --fixture ../chroma_repro/fixture.json --new-rev rev_c --control | tee runs/control_rev_c.json
 ```
 
 ## Layout
