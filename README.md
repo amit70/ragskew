@@ -21,7 +21,8 @@ input-side counterpart of the KV-cache gap in
 | Library | Gap | Status |
 | --- | --- | --- |
 | Chroma (`chromadb` 1.5.9 and `main`) | `SentenceTransformerEmbeddingFunction` and `HuggingFaceSparseEmbeddingFunction` cache loaded models in a class-level dict keyed by model name only; `revision`, other loader kwargs and `device` are ignored. A second function with a different `revision` reuses the first one's model, while the collection configuration records the new revision. | Reproduced; fix in [`patches/`](patches/chroma_ef_model_cache.patch) |
-| LlamaIndex (`llama-index-core` 0.14.26, `llama-index-embeddings-huggingface` 0.9.0) | `HuggingFaceEmbedding` passes `revision` to the model through `**model_kwargs` but does not store it, so the `IngestionCache` key is the same for every revision and a revision-B pipeline gets revision A's cached embeddings. | Confirmed with a stub model ([`audit/`](audit/library_stub_check.py)); real-model reproduction to do |
+| LlamaIndex (`llama-index-core` 0.14.26, `llama-index-embeddings-huggingface` 0.9.0) | `HuggingFaceEmbedding` passes `revision` to the model through `**model_kwargs` but does not store it, so the `IngestionCache` key is the same for every revision and a revision-B pipeline gets revision A's cached embeddings from a persisted cache. | Reproduction in [`llamaindex_repro/`](llamaindex_repro/); fix in [`patches/`](patches/llamaindex_hf_revision.patch) |
+| LlamaIndex core (`BaseEmbedding.embeddings_cache`) | Keyed by input text only: no model identity, and queries share entries with documents. | Already reported upstream by others (PRs #23778 and #23181); not refiled |
 | LangChain (`langchain_core.indexing`, `CacheBackedEmbeddings`) | Neither the indexing record key nor the default embedding-cache namespace includes the embedding model. | Documented behaviour (`force_update`, `namespace`); not pursued |
 
 The failure the paper measured directly, an edited document that is not
@@ -73,10 +74,37 @@ python repro_chroma.py --fixture fixture.json | tee runs/bug.json
 python repro_chroma.py --fixture fixture.json --control | tee runs/control.json
 ```
 
+## LlamaIndex reproduction
+
+[`llamaindex_repro/`](llamaindex_repro/) reuses the Chroma fixture model and
+corpus. It follows LlamaIndex's documented pattern of persisting the ingestion
+pipeline's cache between runs:
+
+- **deploy_a**: runs `IngestionPipeline([HuggingFaceEmbedding(revision=A)])`
+  and calls `pipeline.persist()`;
+- **deploy_b**: a new process upgrades to revision B, calls `pipeline.load()`
+  and runs again;
+- **oracle**: builds the same nodes with revision B and no cache;
+- **serve**: queries both with revision B and compares vectors and top-3.
+
+`--control` gives deploy_b an empty cache, which is what a revision-aware cache
+key gives.
+
+```bash
+cd llamaindex_repro
+uv venv --python 3.12 .venv && source .venv/bin/activate
+uv pip install torch --index-url https://download.pytorch.org/whl/cpu
+uv pip install -r requirements.txt
+mkdir -p runs
+python repro_llamaindex.py --fixture ../chroma_repro/fixture.json | tee runs/bug.json
+python repro_llamaindex.py --fixture ../chroma_repro/fixture.json --control | tee runs/control.json
+```
+
 ## Layout
 
 - `chroma_repro/`: fixture, corpus, reproduction script, run outputs
-- `patches/`: the proposed Chroma fix, with a unit test
+- `llamaindex_repro/`: LlamaIndex reproduction (persisted ingestion cache)
+- `patches/`: the proposed Chroma and LlamaIndex fixes, with unit tests
 - `drafts/`: upstream issue and pull-request text
 - `audit/`: stub-model checks of the Chroma and LlamaIndex caches (no download)
 

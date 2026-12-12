@@ -1,0 +1,113 @@
+diff --git a/llama-index-integrations/embeddings/llama-index-embeddings-huggingface/llama_index/embeddings/huggingface/base.py b/llama-index-integrations/embeddings/llama-index-embeddings-huggingface/llama_index/embeddings/huggingface/base.py
+index 4e762c8..6350e97 100644
+--- a/llama-index-integrations/embeddings/llama-index-embeddings-huggingface/llama_index/embeddings/huggingface/base.py
++++ b/llama-index-integrations/embeddings/llama-index-embeddings-huggingface/llama_index/embeddings/huggingface/base.py
+@@ -55,6 +55,8 @@ class HuggingFaceEmbedding(MultiModalEmbedding):
+         embed_batch_size (int, optional): The batch size used for the computation.
+             Defaults to DEFAULT_EMBED_BATCH_SIZE.
+         cache_folder (Optional[str], optional): Path to store models. Defaults to None.
++        revision (Optional[str], optional): Model revision (branch, tag or commit id)
++            to load from the Hugging Face Hub. Defaults to None (the default branch).
+         trust_remote_code (bool, optional): Whether or not to allow for custom models defined on the
+             Hub in their own modeling files. This option should only be set to True for repositories
+             you trust and in which you have read the code, as it will execute code present on the Hub
+@@ -112,6 +114,9 @@ class HuggingFaceEmbedding(MultiModalEmbedding):
+     cache_folder: Optional[str] = Field(
+         description="Cache folder for Hugging Face files.", default=None
+     )
++    revision: Optional[str] = Field(
++        description="Model revision (branch, tag or commit id) to load.", default=None
++    )
+     show_progress_bar: bool = Field(
+         description="Whether to show a progress bar.", default=False
+     )
+@@ -133,6 +138,7 @@ class HuggingFaceEmbedding(MultiModalEmbedding):
+         tokenizer: Optional[Any] = "deprecated",
+         embed_batch_size: int = DEFAULT_EMBED_BATCH_SIZE,
+         cache_folder: Optional[str] = None,
++        revision: Optional[str] = None,
+         trust_remote_code: bool = False,
+         device: Optional[str] = None,
+         callback_manager: Optional[CallbackManager] = None,
+@@ -161,6 +167,7 @@ class HuggingFaceEmbedding(MultiModalEmbedding):
+             model_name,
+             device=device,
+             cache_folder=cache_folder,
++            revision=revision,
+             trust_remote_code=trust_remote_code,
+             prompts={
+                 "query": query_instruction
+@@ -184,6 +191,7 @@ class HuggingFaceEmbedding(MultiModalEmbedding):
+             query_instruction=query_instruction,
+             text_instruction=text_instruction,
+             show_progress_bar=show_progress_bar,
++            revision=revision,
+         )
+         self._device = device
+         self._model = model
+diff --git a/llama-index-integrations/embeddings/llama-index-embeddings-huggingface/pyproject.toml b/llama-index-integrations/embeddings/llama-index-embeddings-huggingface/pyproject.toml
+index 6b6a50f..b0f5351 100644
+--- a/llama-index-integrations/embeddings/llama-index-embeddings-huggingface/pyproject.toml
++++ b/llama-index-integrations/embeddings/llama-index-embeddings-huggingface/pyproject.toml
+@@ -27,7 +27,7 @@ dev = [
+ 
+ [project]
+ name = "llama-index-embeddings-huggingface"
+-version = "0.9.0"
++version = "0.9.1"
+ description = "llama-index embeddings huggingface integration"
+ authors = [{name = "Your Name", email = "you@example.com"}]
+ requires-python = ">=3.11,<4.0"
+diff --git a/llama-index-integrations/embeddings/llama-index-embeddings-huggingface/tests/test_embeddings_huggingface.py b/llama-index-integrations/embeddings/llama-index-embeddings-huggingface/tests/test_embeddings_huggingface.py
+index cc6f026..93e33ac 100644
+--- a/llama-index-integrations/embeddings/llama-index-embeddings-huggingface/tests/test_embeddings_huggingface.py
++++ b/llama-index-integrations/embeddings/llama-index-embeddings-huggingface/tests/test_embeddings_huggingface.py
+@@ -26,3 +26,35 @@ def test_embedding_retry():
+     assert len(result) == 1
+     assert isinstance(result[0], list)
+     assert all(isinstance(x, float) for x in result[0])
++
++
++def test_revision_is_stored_and_changes_ingestion_cache_key():
++    from unittest.mock import MagicMock, patch
++
++    from llama_index.core.ingestion.pipeline import get_transformation_hash
++    from llama_index.core.schema import TextNode
++
++    def make(**kwargs):
++        with patch(
++            "llama_index.embeddings.huggingface.base.SentenceTransformer"
++        ) as loader:
++            loader.return_value = MagicMock(max_seq_length=256)
++            embed_model = HuggingFaceEmbedding(
++                model_name="org/embedder", device="cpu", **kwargs
++            )
++        return embed_model, loader
++
++    rev_a, loader = make(revision="rev-a")
++    rev_b, _ = make(revision="rev-b")
++    unpinned, _ = make()
++
++    assert loader.call_args.kwargs["revision"] == "rev-a"
++    assert rev_a.to_dict()["revision"] == "rev-a"
++    assert unpinned.to_dict()["revision"] is None
++
++    # Two revisions of one model ID embed differently, so the ingestion cache
++    # must not return one revision's embeddings to the other.
++    nodes = [TextNode(text="refund policy")]
++    assert get_transformation_hash(nodes, rev_a) != get_transformation_hash(
++        nodes, rev_b
++    )
+diff --git a/llama-index-integrations/embeddings/llama-index-embeddings-huggingface/uv.lock b/llama-index-integrations/embeddings/llama-index-embeddings-huggingface/uv.lock
+index 3e04b62..a9442e4 100644
+--- a/llama-index-integrations/embeddings/llama-index-embeddings-huggingface/uv.lock
++++ b/llama-index-integrations/embeddings/llama-index-embeddings-huggingface/uv.lock
+@@ -2128,7 +2128,7 @@ wheels = [
+ 
+ [[package]]
+ name = "llama-index-embeddings-huggingface"
+-version = "0.9.0"
++version = "0.9.1"
+ source = { editable = "." }
+ dependencies = [
+     { name = "huggingface-hub" },
