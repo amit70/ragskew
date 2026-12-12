@@ -35,6 +35,7 @@ import numpy as np
 from corpus import DOCS, QUERIES
 
 K = 3
+NEW = "rev_b"  # revision deployed after the upgrade; --new-rev rev_c for a weights-only update
 
 
 def embed_model(fixture: dict, rev_key: str):
@@ -89,19 +90,20 @@ def role(name: str, fixture: dict, work: Path, control: bool) -> None:
     if name == "deploy_a":
         save_nodes(run_pipeline(embed_model(fixture, "rev_a"), cache_dir, load=False), work / "nodes_a.pkl")
     elif name == "deploy_b":
-        nodes = run_pipeline(embed_model(fixture, "rev_b"), cache_dir, load=not control)
+        nodes = run_pipeline(embed_model(fixture, NEW), cache_dir, load=not control)
         save_nodes(nodes, work / "nodes_b.pkl")
     elif name == "oracle":
-        nodes = run_pipeline(embed_model(fixture, "rev_b"), work / "oracle_storage", load=False)
+        nodes = run_pipeline(embed_model(fixture, NEW), work / "oracle_storage", load=False)
         save_nodes(nodes, work / "nodes_oracle.pkl")
     else:
         a, b, o = (load_nodes(work / f) for f in ["nodes_a.pkl", "nodes_b.pkl", "nodes_oracle.pkl"])
-        query_model = embed_model(fixture, "rev_b")
+        query_model = embed_model(fixture, NEW)
         texts = [q for q, _ in QUERIES]
         got_b, got_o = retrieve(b, query_model, texts), retrieve(o, query_model, texts)
         recall = np.mean([len(set(x) & set(y)) / K for x, y in zip(got_b, got_o)])
         print(json.dumps({
-            "deploy_b_revision": fixture["rev_b"],
+            "deploy_b_revision": fixture[NEW],
+            "max_length_rev_a_vs_new": [embed_model(fixture, "rev_a").max_length, query_model.max_length],
             "stored_vs_correct_cosine_mean": round(float(np.mean([cos(b[i][1], o[i][1]) for i in DOCS])), 4),
             "stored_vs_rev_a_cosine_mean": round(float(np.mean([cos(b[i][1], a[i][1]) for i in DOCS])), 4),
             f"recall@{K}_vs_oracle": round(float(recall), 3),
@@ -120,7 +122,10 @@ def main() -> None:
     p.add_argument("--work", default="li_work")
     p.add_argument("--control", action="store_true")
     p.add_argument("--role", choices=["deploy_a", "deploy_b", "oracle", "serve"])
+    p.add_argument("--new-rev", default="rev_b", help="fixture key of the upgraded revision")
     args = p.parse_args()
+    global NEW
+    NEW = args.new_rev
     fixture = json.loads(Path(args.fixture).read_text())
     work = Path(args.work)
 
@@ -130,7 +135,7 @@ def main() -> None:
 
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    base = [sys.executable, __file__, "--fixture", args.fixture, "--work", str(work)]
+    base = [sys.executable, __file__, "--fixture", args.fixture, "--work", str(work), "--new-rev", NEW]
     for name in ["deploy_a", "deploy_b", "oracle"]:
         extra = ["--control"] if (name == "deploy_b" and args.control) else []
         subprocess.run(base + ["--role", name] + extra, check=True)
@@ -139,8 +144,8 @@ def main() -> None:
     result["mode"] = "control (empty cache for revision B)" if args.control else "bug (persisted cache reused)"
     stale = result["stored_vs_rev_a_cosine_mean"] > 0.999 and result["stored_vs_correct_cosine_mean"] < 0.99
     result["verdict"] = (
-        "STALE: revision B's index holds revision A's embeddings" if stale
-        else "OK: revision B's index holds revision B's embeddings"
+        "STALE: the upgraded index holds revision A's embeddings" if stale
+        else "OK: the upgraded index holds the upgraded revision's embeddings"
     )
     print(json.dumps(result, indent=2))
 

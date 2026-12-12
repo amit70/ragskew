@@ -1,0 +1,15 @@
+{
+  "deploy_b_revision": "5372add42e4c64e8ec829d33bd5b60021b8b8a20",
+  "max_length_rev_a_vs_new": [
+    256,
+    256
+  ],
+  "stored_vs_correct_cosine_mean": 1.0,
+  "stored_vs_rev_a_cosine_mean": 0.5144,
+  "recall@3_vs_oracle": 1.0,
+  "top1_correct_deploy_b": 0.875,
+  "top1_correct_oracle": 0.875,
+  "examples": [],
+  "mode": "control (empty cache for revision B)",
+  "verdict": "OK: the upgraded index holds the upgraded revision's embeddings"
+}

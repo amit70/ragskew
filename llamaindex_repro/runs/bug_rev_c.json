@@ -1,0 +1,28 @@
+{
+  "deploy_b_revision": "5372add42e4c64e8ec829d33bd5b60021b8b8a20",
+  "max_length_rev_a_vs_new": [
+    256,
+    256
+  ],
+  "stored_vs_correct_cosine_mean": 0.5144,
+  "stored_vs_rev_a_cosine_mean": 1.0,
+  "recall@3_vs_oracle": 0.681,
+  "top1_correct_deploy_b": 0.875,
+  "top1_correct_oracle": 0.875,
+  "examples": [
+    {
+      "query": "Do you deliver overseas?",
+      "target": "ship-international",
+      "deploy_b_top1": "ship-international",
+      "oracle_top1": "ship-times"
+    },
+    {
+      "query": "Close my account permanently",
+      "target": "acct-delete",
+      "deploy_b_top1": "data-export",
+      "oracle_top1": "acct-delete"
+    }
+  ],
+  "mode": "bug (persisted cache reused)",
+  "verdict": "STALE: the upgraded index holds revision A's embeddings"
+}
